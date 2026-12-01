@@ -619,7 +619,34 @@ binding.videoSwitch.isChecked = !videoDisabled
 
 	override fun dispatchKeyEvent(event: KeyEvent) = viewModel.input.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
 	override fun onGenericMotionEvent(event: MotionEvent) = viewModel.input.onGenericMotionEvent(event) || super.onGenericMotionEvent(event)
+
+	/**
+	 * A Steam Controller can also show up to Android as a mouse or touchpad (its own "lizard mode", which a
+	 * Bluetooth connection does not switch off). Those pointer events must never reach the on-screen touchpad,
+	 * where any tap is sent to the PS5 as a touchpad click. The controller's real pad data comes through
+	 * SteamController, so Android's pointer events from it can be dropped.
+	 */
+	private fun isSteamPointerEvent(event: MotionEvent): Boolean
+	{
+		if(event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN))
+			return false
+		val pointerLike = event.isFromSource(InputDevice.SOURCE_MOUSE) || event.isFromSource(InputDevice.SOURCE_TOUCHPAD)
+		return pointerLike && event.device?.vendorId == STEAM_VENDOR_ID
+	}
+
+	override fun dispatchTouchEvent(event: MotionEvent): Boolean
+	{
+		if(isSteamPointerEvent(event))
+		{
+			if(event.actionMasked == MotionEvent.ACTION_DOWN)
+				SteamController.blockedPointerEvents++
+			return true
+		}
+		return super.dispatchTouchEvent(event)
+	}
 }
+
+private const val STEAM_VENDOR_ID = 0x28de
 
 enum class TransformMode
 {

@@ -70,6 +70,10 @@ class SteamDebugActivity : AppCompatActivity()
         sb.append("\nL pad    ${s.leftPadX}, ${s.leftPadY}  contact ${s.leftPadContact}\n")
         sb.append("R pad    ${s.rightPadX}, ${s.rightPadY}  contact ${s.rightPadContact}\n")
         sb.append("pad max seen: ${SteamController.padMaxX} × ${SteamController.padMaxY}\n")
+        SteamController.lastOutput?.let { o ->
+            sb.append("\nsent to PS5: touchpad CLICK = ${(o.buttons and com.metallic.chiaki.lib.ControllerState.BUTTON_TOUCHPAD) != 0U}, fingers on touchpad = ${o.touches.count { it.id >= 0 }}\n")
+        }
+        sb.append("Android pointer events from the controller blocked in the stream: ${SteamController.blockedPointerEvents}\n")
         sb.append("\nIMU valid: ${s.imuValid}\n")
         if(s.imuValid)
         {

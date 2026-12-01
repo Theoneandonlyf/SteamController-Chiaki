@@ -44,6 +44,10 @@ object SteamController
     @Volatile var imuSeen = false; private set
     /** Largest raw pad coordinate seen while touching, for the Debug screen's range helper. */
     @Volatile var padMaxX = 0; private set
+    /** The last state sent towards the PS5 (for the Live debug view). */
+    @Volatile var lastOutput: com.metallic.chiaki.lib.ControllerState? = null; private set
+    /** Mouse/touchpad events Android raised for this controller that the stream screen dropped. */
+    @Volatile var blockedPointerEvents = 0
     @Volatile var padMaxY = 0; private set
 
     fun resetPadStats() { padMaxX = 0; padMaxY = 0 }
@@ -237,6 +241,7 @@ object SteamController
             padMaxX = maxOf(padMaxX, kotlin.math.abs(s.rightPadX)); padMaxY = maxOf(padMaxY, kotlin.math.abs(s.rightPadY))
         }
         val cs = mapper.map(s)
+        lastOutput = cs
         if(cs == lastSent) return
         lastSent = cs
         onControllerState?.invoke(cs)
