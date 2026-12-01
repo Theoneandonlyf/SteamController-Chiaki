@@ -181,6 +181,15 @@ class SteamSettingsActivity : AppCompatActivity()
         root.switchRow("Invert pad Y (on = top of pad is top of touchpad)", profile.padInvertY) { update(profile.copy(padInvertY = it)) }
         root.switchRow("Invert pad X", profile.padInvertX) { update(profile.copy(padInvertX = it)) }
         root.switchRow("Touchpad click haptic feedback", profile.touchpadHaptics) { update(profile.copy(touchpadHaptics = it)) }
+        root.label("Click feel")
+        root.spinner(ClickStyle.values().map { it.label }, profile.clickStyle.ordinal) { update(profile.copy(clickStyle = ClickStyle.values()[it])) }
+        root.slider("Click strength", profile.clickStrength, 10, 100) { update(profile.copy(clickStrength = it)) }
+        root.buttonRow(
+            "Test left click" to { SteamController.testClick(true) },
+            "Test right click" to { SteamController.testClick(false) }
+        )
+        root.slider("Click filter (ms)", profile.clickFilterMs, 0, 60) { update(profile.copy(clickFilterMs = it)) }
+        root.note("A pad click only counts once it has been held this long, which stops a light touch from registering as a click on the PS5. Raise it if light touches still click, lower it if real clicks feel delayed. The Live debug view counts the blips it filtered.")
         root.note("Pad range: ${profile.padRangeX} × ${profile.padRangeY}. If your thumb can't reach the touchpad edges, use the Live debug view to measure and apply the real range.")
 
         // ---------------- Sticks / triggers

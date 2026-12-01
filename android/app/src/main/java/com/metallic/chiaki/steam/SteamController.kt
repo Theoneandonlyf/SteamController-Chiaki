@@ -48,6 +48,11 @@ object SteamController
     @Volatile var lastOutput: com.metallic.chiaki.lib.ControllerState? = null; private set
     /** Mouse/touchpad events Android raised for this controller that the stream screen dropped. */
     @Volatile var blockedPointerEvents = 0
+    /** Which kind of Android pointer source the last blocked event came from (mouse / touchpad / touchscreen). */
+    @Volatile var lastBlockedSource = "none"
+    /** Times something other than the Steam pads tried to press the PS5 touchpad while the controller was connected. */
+    @Volatile var otherTouchpadClicks = 0
+    @Volatile var lastOtherTouchpadSource = "none"
     @Volatile var padMaxY = 0; private set
 
     fun resetPadStats() { padMaxX = 0; padMaxY = 0 }
@@ -62,26 +67,52 @@ object SteamController
     private var store: SteamStore? = null
     @Volatile private var profileCache: SteamProfile = SteamProfile("Default")
 
-    val mapper = SteamMapper({ profileCache }, { a -> main.post { onAction?.invoke(a) } }) { left ->
+    val mapper = SteamMapper({ profileCache }, { a -> main.post { onAction?.invoke(a) } }) { left, pressed ->
+        padClick(left, pressed)
+    }
+
+    /** Trackpad click haptic: the controller's own click effect on the pad that was clicked, like a mouse click. */
+    private fun padClick(left: Boolean, pressed: Boolean)
+    {
+        val p = profileCache
+        if(p.clickStyle == ClickStyle.RUMBLE) { if(pressed) rumbleClick(left); return }
+        if(!pressed && p.clickStyle != ClickStyle.NATIVE_BOTH) return
+        val tick = p.clickStyle == ClickStyle.NATIVE_TICK
+        // 50% = medium; 100% = the strongest level the pad's own click uses (+6 dB, tick +2 dB); 20*log10 steps below.
+        val ceiling = if(tick) 2.0 else 6.0
+        val gain = Math.round(ceiling + 20.0 * Math.log10(p.clickStrength / 100.0)).toInt().coerceIn(-23, 24)
+        val command = if(tick) SteamCommands.HAPTIC_TICK else SteamCommands.HAPTIC_CLICK
+        val ok = activeTransport == TransportChoice.USB && usb?.padHaptic(if(left) 0 else 1, command, gain) == true
+        if(!ok && pressed) rumbleClick(left) // Bluetooth, or the controller refused it: fall back to the old burst
+    }
+
+    /** The old click: a 25 ms burst on one rumble motor. */
+    private fun rumbleClick(left: Boolean)
+    {
         val k = profileCache.rumbleIntensity / 100f
-        if (k > 0f)
+        if (k <= 0f) return
+        val mag = (45000 * k).toInt().coerceIn(1000, 65535)
+        when (activeTransport)
         {
-            val mag = (45000 * k).toInt().coerceIn(1000, 65535)
-            when (activeTransport)
-            {
-                TransportChoice.USB -> {
-                    if (left) usb?.rumble(mag, 0) else usb?.rumble(0, mag)
-                    main.postDelayed({
-                        val (curL, curR) = if (lastRumbleL > 0 || lastRumbleR > 0) lastRumbleL to lastRumbleR else 0 to 0
-                        usb?.rumble(curL, curR)
-                    }, 25)
-                }
-                TransportChoice.BLUETOOTH -> {
-                    ble?.rumble(if (left) mag else 0, if (!left) mag else 0)
-                    main.postDelayed({ ble?.stopHaptics() }, 25)
-                }
+            TransportChoice.USB -> {
+                if (left) usb?.rumble(mag, 0) else usb?.rumble(0, mag)
+                main.postDelayed({
+                    val (curL, curR) = if (lastRumbleL > 0 || lastRumbleR > 0) lastRumbleL to lastRumbleR else 0 to 0
+                    usb?.rumble(curL, curR)
+                }, 25)
+            }
+            TransportChoice.BLUETOOTH -> {
+                ble?.rumble(if (left) mag else 0, if (!left) mag else 0)
+                main.postDelayed({ ble?.stopHaptics() }, 25)
             }
         }
+    }
+
+    /** For the settings screen: plays a press click, then the release click, on the chosen pad. */
+    fun testClick(left: Boolean)
+    {
+        padClick(left, true)
+        main.postDelayed({ padClick(left, false) }, 120)
     }
 
     private var lastSent: ControllerState? = null

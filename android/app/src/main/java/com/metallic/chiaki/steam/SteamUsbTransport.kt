@@ -136,6 +136,20 @@ class SteamUsbTransport(
             c.controlTransfer(0x21, 0x09, (0x02 shl 8) or (buf[0].toInt() and 0xFF), dataIface?.id ?: 0, buf, buf.size, TIMEOUT_MS)
     }
 
+    /** Plays the controller's own trackpad tick/click (output report 0x82). False if it could not be sent. */
+    fun padHaptic(pad: Int, command: Int, gainDb: Int): Boolean
+    {
+        val c = connection ?: return false
+        if(!running) return false
+        val buf = SteamCommands.usbHapticCommand(pad, command, gainDb)
+        val out = epOut
+        val r = if(out != null)
+            c.bulkTransfer(out, buf, buf.size, TIMEOUT_MS)
+        else
+            c.controlTransfer(0x21, 0x09, (0x02 shl 8) or (buf[0].toInt() and 0xFF), dataIface?.id ?: 0, buf, buf.size, TIMEOUT_MS)
+        return r >= 0
+    }
+
     private fun readLoop(c: UsbDeviceConnection, ep: UsbEndpoint)
     {
         val buf = ByteArray(64)

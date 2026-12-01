@@ -47,6 +47,24 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		val steam = steamControllerState
 		if(steam != null)
 		{
+			// While a Steam Controller is connected, only its own pads may press the PS5 touchpad. Anything else
+			// (on-screen touchpad, Android key/pointer events from the controller) is dropped, unless the
+			// on-screen touchpad was switched on on purpose.
+			val otherClick = (merged.buttons and ControllerState.BUTTON_TOUCHPAD) != 0U
+			if(otherClick && !otherTouchpadHeld)
+			{
+				SteamController.otherTouchpadClicks++
+				SteamController.lastOtherTouchpadSource = when
+				{
+					(touchControllerState.buttons and ControllerState.BUTTON_TOUCHPAD) != 0U -> "on-screen touchpad"
+					(keyControllerState.buttons and ControllerState.BUTTON_TOUCHPAD) != 0U -> "key event"
+					(motionControllerState.buttons and ControllerState.BUTTON_TOUCHPAD) != 0U -> "motion event"
+					else -> "phone sensors"
+				}
+			}
+			otherTouchpadHeld = otherClick
+			if(otherClick && !preferences.touchscreenTouchpadEnabled)
+				merged.buttons = merged.buttons and ControllerState.BUTTON_TOUCHPAD.inv()
 			val combined = merged or steam
 			// While a Steam Controller is connected its IMU is the only motion source:
 			// real data when gyro is active, neutral otherwise (never the phone's sensors).
@@ -59,6 +77,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 	}
 
 	@Volatile private var steamControllerState: ControllerState? = null
+	private var otherTouchpadHeld = false
 
 	/** Start receiving mapped Steam Controller frames. */
 	private val steamCallback: (ControllerState) -> Unit = {

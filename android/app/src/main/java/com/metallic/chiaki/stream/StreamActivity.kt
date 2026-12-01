@@ -628,10 +628,20 @@ binding.videoSwitch.isChecked = !videoDisabled
 	 */
 	private fun isSteamPointerEvent(event: MotionEvent): Boolean
 	{
-		if(event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN))
+		// Only events that come from a Steam device are blocked; the phone's own touchscreen is a different device.
+		if(event.device?.vendorId != STEAM_VENDOR_ID)
 			return false
-		val pointerLike = event.isFromSource(InputDevice.SOURCE_MOUSE) || event.isFromSource(InputDevice.SOURCE_TOUCHPAD)
-		return pointerLike && event.device?.vendorId == STEAM_VENDOR_ID
+		val source = when
+		{
+			event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) -> "touchscreen"
+			event.isFromSource(InputDevice.SOURCE_TOUCHPAD) -> "touchpad"
+			event.isFromSource(InputDevice.SOURCE_MOUSE) -> "mouse"
+			event.isFromSource(InputDevice.SOURCE_STYLUS) -> "stylus"
+			else -> return false
+		}
+		if(event.actionMasked == MotionEvent.ACTION_DOWN)
+			SteamController.lastBlockedSource = source
+		return true
 	}
 
 	override fun dispatchTouchEvent(event: MotionEvent): Boolean

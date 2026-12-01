@@ -30,6 +30,17 @@ enum class PadMode(val label: String, val help: String)
     companion object { fun byName(n: String?) = values().firstOrNull { it.name == n } ?: JOINT_SPLIT }
 }
 
+/** What a trackpad click feels like. The NATIVE styles use the controller's own trackpad haptic, RUMBLE the old motor burst. */
+enum class ClickStyle(val label: String)
+{
+    NATIVE_BOTH("Trackpad click: press + release"),
+    NATIVE_PRESS("Trackpad click: press only"),
+    NATIVE_TICK("Trackpad tick (lighter): press only"),
+    RUMBLE("Rumble burst (old)");
+
+    companion object { fun byName(n: String?) = values().firstOrNull { it.name == n } ?: NATIVE_BOTH }
+}
+
 enum class GyroMode(val label: String)
 {
     OFF("Off"), ALWAYS("Always on"), WHILE_HELD("Only while a chosen input is held");
@@ -57,7 +68,10 @@ data class SteamProfile(
     val gyroMapY: AxisMap = AxisMap(2, false),   // -> DualSense Y
     val gyroMapZ: AxisMap = AxisMap(1, true),    // -> DualSense Z
     val rumbleIntensity: Int = 100,  // percent
-    val touchpadHaptics: Boolean = true // click haptics on trackpads
+    val touchpadHaptics: Boolean = true, // click haptics on trackpads
+    val clickStyle: ClickStyle = ClickStyle.NATIVE_BOTH,
+    val clickStrength: Int = 50,     // percent; 50 is a medium click
+    val clickFilterMs: Int = 15      // a pad click must hold this long to count (filters light-touch blips)
 )
 {
     fun target(src: SteamSource) = mapping[src] ?: PsTarget.NONE
@@ -73,6 +87,9 @@ data class SteamProfile(
         put("gyroMapX", axis(gyroMapX)); put("gyroMapY", axis(gyroMapY)); put("gyroMapZ", axis(gyroMapZ))
         put("rumbleIntensity", rumbleIntensity)
         put("touchpadHaptics", touchpadHaptics)
+        put("clickStyle", clickStyle.name)
+        put("clickStrength", clickStrength)
+        put("clickFilterMs", clickFilterMs)
     }
 
     companion object
@@ -121,7 +138,10 @@ data class SteamProfile(
                 gyroMapY = axis(o.optJSONObject("gyroMapY"), d.gyroMapY),
                 gyroMapZ = axis(o.optJSONObject("gyroMapZ"), d.gyroMapZ),
                 rumbleIntensity = o.optInt("rumbleIntensity", d.rumbleIntensity).coerceIn(0, 100),
-                touchpadHaptics = o.optBoolean("touchpadHaptics", d.touchpadHaptics)
+                touchpadHaptics = o.optBoolean("touchpadHaptics", d.touchpadHaptics),
+                clickStyle = ClickStyle.byName(o.optString("clickStyle")),
+                clickStrength = o.optInt("clickStrength", d.clickStrength).coerceIn(10, 100),
+                clickFilterMs = o.optInt("clickFilterMs", d.clickFilterMs).coerceIn(0, 60)
             )
         }
     }

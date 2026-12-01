@@ -14,7 +14,7 @@ import kotlin.math.sqrt
 class SteamMapper(
     private val profile: () -> SteamProfile,
     private val onAction: (PsTarget) -> Unit = {},
-    private val onPadClick: ((left: Boolean) -> Unit)? = null
+    private val onPadClick: ((left: Boolean, pressed: Boolean) -> Unit)? = null
 )
 {
     companion object
@@ -51,6 +51,15 @@ class SteamMapper(
     private var lastImuNanos = 0L
 
     @Volatile var effectivePadMode: PadMode = PadMode.JOINT_SPLIT; private set
+
+    // pad-click filter: the pressure switch can blip on a light touch, so a click only counts once it has held a few ms
+    private val leftClickFilter = ClickFilter()
+    private val rightClickFilter = ClickFilter()
+    /** How many too-short click blips were dropped, and how long the last one lasted (shown in the Debug screen). */
+    @Volatile var clickBlipsFiltered = 0; private set
+    @Volatile var lastBlipMs = 0L; private set
+    /** Pad clicks that passed the filter and were sent to the PS5. */
+    @Volatile var clicksConfirmed = 0; private set
     @Volatile var gyroActive = false; private set
 
     @Synchronized
@@ -58,6 +67,7 @@ class SteamMapper(
     {
         started = false; confirmed = 0; pending = 0; pendingFrames = 0; prevPressed = emptySet()
         prevLeftPadClick = false; prevRightPadClick = false
+        leftClickFilter.reset(); rightClickFilter.reset()
         touchState.touches[0].id = -1
         touchState.touches[1].id = -1
         madgwick.reset(); lastImuNanos = 0L
@@ -80,7 +90,15 @@ class SteamMapper(
             if(++pendingFrames >= DEBOUNCE_FRAMES) confirmed = mech
         }
         else { pending = mech; pendingFrames = 1 }
-        val effective = (s.buttons and SteamBtn.DEBOUNCED.inv()) or confirmed
+        val now = System.nanoTime()
+        val pressNs = p.clickFilterMs * 1_000_000L
+        val releaseNs = if(pressNs == 0L) 0L else maxOf(16_000_000L, pressNs * 2)
+        val onBlip = { ms: Long -> clickBlipsFiltered++; lastBlipMs = ms }
+        val leftClickOk = leftClickFilter.update(now, s.has(SteamBtn.TP_LT_CLICK), pressNs, releaseNs, onBlip)
+        val rightClickOk = rightClickFilter.update(now, s.has(SteamBtn.TP_RT_CLICK), pressNs, releaseNs, onBlip)
+        val padClickBits = SteamBtn.TP_LT_CLICK or SteamBtn.TP_RT_CLICK
+        val effective = (s.buttons and (SteamBtn.DEBOUNCED or padClickBits).inv()) or confirmed or
+            (if(leftClickOk) SteamBtn.TP_LT_CLICK else 0) or (if(rightClickOk) SteamBtn.TP_RT_CLICK else 0)
 
         // ---- buttons
         var buttons = 0U
@@ -135,10 +153,12 @@ class SteamMapper(
         }
         val leftClick = (effective and SteamBtn.TP_LT_CLICK) != 0
         val rightClick = (effective and SteamBtn.TP_RT_CLICK) != 0
+        if(leftClick && !prevLeftPadClick) clicksConfirmed++
+        if(rightClick && !prevRightPadClick) clicksConfirmed++
         if(p.touchpadHaptics)
         {
-            if(leftClick && !prevLeftPadClick) onPadClick?.invoke(true)
-            if(rightClick && !prevRightPadClick) onPadClick?.invoke(false)
+            if(leftClick != prevLeftPadClick) onPadClick?.invoke(true, leftClick)
+            if(rightClick != prevRightPadClick) onPadClick?.invoke(false, rightClick)
         }
         prevLeftPadClick = leftClick
         prevRightPadClick = rightClick
@@ -265,6 +285,31 @@ class SteamMapper(
         // Use pure gyro integration to eliminate accelerometer-induced upward drift / gliding
         madgwick.update(realGx, realGy, realGz, 0f, 0f, 0f, dt)
         out.orientW = madgwick.q0; out.orientX = madgwick.q1; out.orientY = madgwick.q2; out.orientZ = madgwick.q3
+    }
+
+    /** Holds a click back until it has lasted [pressNs] (and a release until [releaseNs]); shorter blips are reported to onBlip. */
+    private class ClickFilter
+    {
+        private var init = false
+        private var raw = false
+        private var confirmed = false
+        private var since = 0L
+
+        fun reset() { init = false; raw = false; confirmed = false; since = 0L }
+
+        fun update(now: Long, rawNow: Boolean, pressNs: Long, releaseNs: Long, onBlip: (Long) -> Unit): Boolean
+        {
+            if(!init) { init = true; raw = rawNow; confirmed = rawNow; since = now; return confirmed } // ignore what is held at connect
+            if(rawNow != raw)
+            {
+                if(!rawNow && !confirmed) onBlip((now - since) / 1_000_000L) // pressed and let go before it counted
+                raw = rawNow; since = now
+            }
+            val held = now - since
+            if(raw && !confirmed && held >= pressNs) confirmed = true
+            else if(!raw && confirmed && held >= releaseNs) confirmed = false
+            return confirmed
+        }
     }
 
     /** Madgwick's IMU filter (gyro + accel -> quaternion). Same algorithm Chiaki uses on desktop. */

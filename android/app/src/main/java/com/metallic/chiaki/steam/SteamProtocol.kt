@@ -156,6 +156,9 @@ object SteamCommands
     private const val IMU_MODE_OFF = 0x0000
     private const val IMU_MODE_RAW_ACCEL_GYRO = 0x0018
     const val OUT_HAPTIC_RUMBLE = 0x80
+    const val OUT_HAPTIC_COMMAND = 0x82
+    const val HAPTIC_TICK = 1
+    const val HAPTIC_CLICK = 2
     const val FEATURE_SIZE = 64
     const val KEEPALIVE_MS = 2000L
 
@@ -194,6 +197,15 @@ object SteamCommands
             (r and 0xFF).toByte(), ((r shr 8) and 0xFF).toByte(), 0
         )
     }
+
+    /**
+     * The controller's own trackpad haptic (output report 0x82, 4 bytes):
+     * [0x82, pad (0 = left, 1 = right, 2 = both), 1 = tick / 2 = click, gain in dB]. Gain is clamped to -23..24.
+     * This is the effect the pad plays by itself in lizard mode, which raw mode switches off.
+     */
+    fun usbHapticCommand(pad: Int, command: Int, gainDb: Int): ByteArray = byteArrayOf(
+        OUT_HAPTIC_COMMAND.toByte(), pad.toByte(), command.toByte(), gainDb.coerceIn(-23, 24).toByte()
+    )
 
     /** BLE vendor-characteristic haptic pulse: [0x8F, pad, high_us, low_us, repeat] (all u16 LE). */
     fun blePulse(pad: Int, magnitude: Int): ByteArray

@@ -74,6 +74,10 @@ class SteamDebugActivity : AppCompatActivity()
             sb.append("\nsent to PS5: touchpad CLICK = ${(o.buttons and com.metallic.chiaki.lib.ControllerState.BUTTON_TOUCHPAD) != 0U}, fingers on touchpad = ${o.touches.count { it.id >= 0 }}\n")
         }
         sb.append("Android pointer events from the controller blocked in the stream: ${SteamController.blockedPointerEvents}\n")
+        sb.append("Last blocked pointer source: ${SteamController.lastBlockedSource}\n")
+        sb.append("Real pad clicks sent to the PS5: ${SteamController.mapper.clicksConfirmed}\n")
+        sb.append("PS5 touchpad presses from something else: ${SteamController.otherTouchpadClicks} (last: ${SteamController.lastOtherTouchpadSource})\n")
+        sb.append("Pad click blips filtered: ${SteamController.mapper.clickBlipsFiltered} (last one lasted ${SteamController.mapper.lastBlipMs} ms)\n")
         sb.append("\nIMU valid: ${s.imuValid}\n")
         if(s.imuValid)
         {
